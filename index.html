@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Will It Fit</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+:root{--bg:#121416;--panel:rgba(18,20,22,.94);--ink:#f2f2ee;--mute:#a3a8ad;--vis:#ffd21f;--hot:#ff5a36;--line:#2c3136}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden}
+#map{position:fixed;inset:0;background:#222}
+button,select,input{font:inherit;color:inherit}
+button{background:#23282d;border:1px solid var(--line);border-radius:12px;min-height:44px;padding:0 12px;cursor:pointer;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:manipulation}
+button:active{background:#343a40}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--vis);outline-offset:2px}
+.top{position:fixed;left:0;right:0;top:0;z-index:1000;display:flex;gap:8px;padding:calc(env(safe-area-inset-top) + 10px) 10px 10px}
+.top input{flex:1;min-width:0;height:44px;border-radius:12px;border:1px solid var(--line);background:var(--panel);padding:0 12px;font-size:16px}
+.top button{background:var(--panel)}
+.cross{position:fixed;left:50%;top:50%;width:26px;height:26px;margin:-13px 0 0 -13px;z-index:900;pointer-events:none;opacity:.8}
+.cross:before,.cross:after{content:"";position:absolute;background:#fff;box-shadow:0 0 2px #000}
+.cross:before{left:12px;top:0;width:2px;height:26px}.cross:after{top:12px;left:0;height:2px;width:26px}
+.hud{position:fixed;left:10px;top:calc(env(safe-area-inset-top) + 64px);z-index:1000;background:var(--panel);border-radius:10px;padding:6px 10px;font-size:13px;color:var(--mute);pointer-events:none}
+.hud b{color:var(--ink);font-variant-numeric:tabular-nums}
+.dock{position:fixed;left:0;right:0;bottom:0;z-index:1000;background:var(--panel);border-top:1px solid var(--line);padding:10px 12px calc(env(safe-area-inset-bottom) + 12px);display:grid;gap:10px}
+.row{display:flex;gap:8px;align-items:center}
+.row>*{flex:1}
+.steer{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center}
+.steer span{font-size:13px;color:var(--mute);min-width:4.5em;text-align:center;font-variant-numeric:tabular-nums}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:44px;background:transparent}
+input[type=range]::-webkit-slider-runnable-track{height:8px;border-radius:4px;background:linear-gradient(90deg,#3a4046,#3a4046 49.5%,var(--vis) 49.5%,var(--vis) 50.5%,#3a4046 50.5%)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:34px;height:34px;margin-top:-13px;border-radius:50%;background:var(--vis);border:3px solid #111}
+input[type=range]::-moz-range-track{height:8px;border-radius:4px;background:#3a4046}
+input[type=range]::-moz-range-thumb{width:30px;height:30px;border-radius:50%;background:var(--vis);border:3px solid #111}
+.drive button{min-height:64px;font-weight:700;font-size:18px;letter-spacing:.02em}
+#fwd{background:var(--vis);color:#111;border-color:var(--vis)}
+#rev{background:#3a2420;border-color:var(--hot);color:#ffd9cf}
+#fwd.on{filter:brightness(1.15)}#rev.on{background:#5a2d24}
+.small button{font-size:14px;padding:0 6px}
+.sheet{position:fixed;inset:0;z-index:2000;background:rgba(0,0,0,.5);display:none;align-items:flex-end}
+.sheet.open{display:flex}
+.card{width:100%;max-height:88vh;overflow:auto;background:var(--bg);border-radius:18px 18px 0 0;padding:18px 16px calc(env(safe-area-inset-bottom) + 18px);display:grid;gap:12px}
+.card h2{margin:0;font-size:20px}
+.card p{margin:0;color:var(--mute);font-size:14px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+label{display:grid;gap:4px;font-size:13px;color:var(--mute)}
+.card input,.card select{height:44px;border-radius:10px;border:1px solid var(--line);background:#1d2125;padding:0 10px;font-size:16px;width:100%}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;font-size:14px;background:#1a1d20;border-radius:12px;padding:12px}
+.stats b{display:block;font-size:18px;color:var(--vis);font-variant-numeric:tabular-nums}
+.err{color:var(--hot);font-size:14px;min-height:1em}
+#toast{position:fixed;left:10px;right:10px;top:calc(env(safe-area-inset-top) + 104px);z-index:1500;background:#3a2420;border:1px solid var(--hot);color:#ffe3db;border-radius:12px;padding:12px 14px;font-size:15px}
+#toast[hidden]{display:none}
+.leaflet-control-attribution{font-size:10px}
+.leaflet-bottom{bottom:var(--dockh,230px)}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div class="cross"></div>
+<form class="top" id="sf">
+  <input id="q" type="search" placeholder="Search a postcode or place" autocomplete="off" enterkeyhint="search">
+  <button type="button" id="me" aria-label="My location">Me</button>
+  <button type="button" id="cfg">Truck</button>
+</form>
+<div class="hud" id="hud"></div>
+<div id="toast" hidden></div>
+
+<div class="dock" id="dock">
+  <div class="steer">
+    <button type="button" id="sl" aria-label="Full left lock">L</button>
+    <input type="range" id="steer" min="-100" max="100" value="0" step="1" aria-label="Steering">
+    <button type="button" id="sr" aria-label="Full right lock">R</button>
+  </div>
+  <div class="row small">
+    <button type="button" id="sc">Straight</button>
+    <button type="button" id="rl">Turn ⟲</button>
+    <button type="button" id="rr">Turn ⟳</button>
+    <button type="button" id="place">Put here</button>
+    <button type="button" id="clr">Clear</button>
+  </div>
+  <div class="row drive">
+    <button type="button" id="rev">Hold: Reverse</button>
+    <button type="button" id="fwd">Hold: Forward</button>
+  </div>
+</div>
+
+<div class="sheet" id="sheet">
+  <div class="card">
+    <h2>Your rigid</h2>
+    <p>Wheelbase is front axle to rear axle. On a tandem (6x2, 8x4) measure to the middle of the rear pair.</p>
+    <label>Preset
+      <select id="preset"></select>
+    </label>
+    <div class="grid">
+      <label>Overall length (m)<input id="L" type="number" step="0.05" inputmode="decimal"></label>
+      <label>Width (m)<input id="W" type="number" step="0.01" inputmode="decimal"></label>
+      <label>Wheelbase (m)<input id="WB" type="number" step="0.05" inputmode="decimal"></label>
+      <label>Front overhang (m)<input id="FOH" type="number" step="0.05" inputmode="decimal"></label>
+      <label>Max steer angle (°)<input id="SA" type="number" step="0.5" inputmode="decimal"></label>
+      <label>Speed
+        <select id="SP"><option value="0.6">Crawl</option><option value="1.5" selected>Walking</option><option value="3">Brisk</option></select>
+      </label>
+    </div>
+    <div class="err" id="err"></div>
+    <div class="stats" id="stats"></div>
+    <p>Figures are a simple single-track model on a flat surface. They're good for a sanity check, not a substitute for walking it. Mirrors aren't included.</p>
+    <button type="button" id="done" style="background:var(--vis);color:#111;border-color:var(--vis);font-weight:700">Done</button>
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+{
+const PRESETS=[
+  {n:'7.5t box',L:7.6,W:2.5,WB:4.2,FOH:1.2,SA:42},
+  {n:'12t rigid',L:8.9,W:2.5,WB:5.0,FOH:1.3,SA:42},
+  {n:'18t 4x2 curtainsider',L:10.0,W:2.55,WB:5.8,FOH:1.4,SA:40},
+  {n:'26t 6x2 rigid',L:10.8,W:2.55,WB:6.0,FOH:1.4,SA:40},
+  {n:'32t 8x4 tipper',L:10.0,W:2.55,WB:5.6,FOH:1.5,SA:38},
+  {n:'Custom',custom:true}
+];
+const $=id=>document.getElementById(id);
+const store={get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+
+let T=Object.assign({L:10.0,W:2.55,WB:5.8,FOH:1.4,SA:40,SP:1.5,preset:2},store.get('wif_truck')||{});
+const start=store.get('wif_view')||{lat:52.5695,lng:-0.2405,z:19};
+
+const map=L.map('map',{zoomControl:false,preferCanvas:true,maxZoom:22,attributionControl:true}).setView([start.lat,start.lng],start.z);
+const BLOCKED='This viewer is blocking the map. Open the file in Safari or Chrome instead (or host it).';
+function toast(m){const t=$('toast');t.textContent=m;t.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>t.hidden=true,6000)}
+let tilesOk=false,tileErrs=0;
+L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxNativeZoom:19,maxZoom:22,attribution:'Imagery © Esri, Maxar, Earthstar Geographics'})
+  .on('tileload',()=>{tilesOk=true}).on('tileerror',()=>{if(++tileErrs>=4&&!tilesOk)toast(BLOCKED)}).addTo(map);
+setTimeout(()=>{if(!tilesOk)toast(BLOCKED)},5000);
+// keep the map's size right when the viewer or toolbar resizes
+new ResizeObserver(()=>map.invalidateSize({pan:false})).observe($('map'));
+map.on('moveend',()=>{const c=map.getCenter();store.set('wif_view',{lat:c.lat,lng:c.lng,z:map.getZoom()})});
+
+// local metric frame around an origin
+let O=map.getCenter();
+const kx=()=>111320*Math.cos(O.lat*Math.PI/180), ky=110574;
+const toLL=(x,y)=>[O.lat+y/ky,O.lng+x/kx()];
+const toXY=ll=>({x:(ll.lng-O.lng)*kx(),y:(ll.lat-O.lat)*ky});
+
+// truck state: rear axle position X,Y (m), bearing b (rad, clockwise from north), steer d (rad)
+let S={X:0,Y:0,b:0,d:0};
+const front=()=>T.WB+T.FOH, rear=()=>-(T.L-T.WB-T.FOH), mid=()=>(front()+rear())/2;
+function pt(f,r){const s=Math.sin(S.b),c=Math.cos(S.b);return toLL(S.X+f*s+r*c,S.Y+f*c-r*s)}
+function box(f1,f2,r1,r2){return [pt(f1,r1),pt(f1,r2),pt(f2,r2),pt(f2,r1)]}
+
+const swept=L.layerGroup().addTo(map);
+const tracks={};
+const TRK=[['fl','#ffffff'],['fr','#ffffff'],['rl','#5fd3ff'],['rr','#5fd3ff'],['wl','#ff5a36'],['wr','#ff5a36']];
+function resetTracks(){
+  swept.clearLayers();
+  TRK.forEach(([k,col])=>{tracks[k]=L.polyline([],{color:col,weight:2,opacity:.9,dashArray:k[0]==='w'?'4 4':null}).addTo(swept)});
+}
+resetTracks();
+const body=L.polygon([],{color:'#111',weight:1.5,fillColor:'#ffd21f',fillOpacity:.85}).addTo(map);
+const cab=L.polygon([],{color:'#111',weight:1,fillColor:'#2b2b2b',fillOpacity:.95}).addTo(map);
+const wheels=[0,1,2,3].map(()=>L.polygon([],{stroke:false,fillColor:'#000',fillOpacity:1}).addTo(map));
+
+function wheelPoly(f,r,ang){
+  const hl=0.5,hw=0.17,s=Math.sin(S.b+ang),c=Math.cos(S.b+ang),cx=S.X+f*Math.sin(S.b)+r*Math.cos(S.b),cy=S.Y+f*Math.cos(S.b)-r*Math.sin(S.b);
+  return [[hl,hw],[hl,-hw],[-hl,-hw],[-hl,hw]].map(([a,q])=>toLL(cx+a*s+q*c,cy+a*c-q*s));
+}
+function draw(){
+  const w=T.W/2,F=front(),R=rear();
+  body.setLatLngs(box(F,R,-w,w));
+  cab.setLatLngs(box(F,F-Math.min(2.3,T.L*0.3),-w,w));
+  const wr=w-0.25;
+  wheels[0].setLatLngs(wheelPoly(T.WB,-wr,S.d));
+  wheels[1].setLatLngs(wheelPoly(T.WB,wr,S.d));
+  wheels[2].setLatLngs(wheelPoly(0,-wr,0));
+  wheels[3].setLatLngs(wheelPoly(0,wr,0));
+  hud();
+}
+let lastSnap=null,dist=0;
+function record(){
+  const w=T.W/2,F=front(),R=rear();
+  tracks.fl.addLatLng(pt(F,-w));tracks.fr.addLatLng(pt(F,w));
+  tracks.rl.addLatLng(pt(R,-w));tracks.rr.addLatLng(pt(R,w));
+  tracks.wl.addLatLng(pt(0,-w));tracks.wr.addLatLng(pt(0,w));
+  if(lastSnap===null||Math.abs(dist-lastSnap)>=0.4){
+    lastSnap=dist;
+    L.polygon(box(F,R,-w,w),{stroke:false,fillColor:'#ff5a36',fillOpacity:.12,interactive:false}).addTo(swept);
+  }
+}
+function step(ds){
+  const n=Math.max(1,Math.ceil(Math.abs(ds)/0.05)),h=ds/n;
+  for(let i=0;i<n;i++){
+    S.b+=h*Math.tan(S.d)/T.WB;
+    S.X+=h*Math.sin(S.b);S.Y+=h*Math.cos(S.b);
+  }
+  dist+=Math.abs(ds);
+  record();draw();
+}
+
+function placeAtCentre(){
+  O=map.getCenter();
+  const fc=mid();
+  S.X=-fc*Math.sin(S.b);S.Y=-fc*Math.cos(S.b);
+  resetTracks();lastSnap=null;draw();
+}
+function rotate(deg){
+  const fc=mid(),cx=S.X+fc*Math.sin(S.b),cy=S.Y+fc*Math.cos(S.b);
+  S.b+=deg*Math.PI/180;
+  S.X=cx-fc*Math.sin(S.b);S.Y=cy-fc*Math.cos(S.b);
+  resetTracks();lastSnap=null;draw();
+}
+
+// steering
+const steerEl=$('steer');
+function setSteer(p){steerEl.value=p;S.d=(p/100)*T.SA*Math.PI/180;draw()}
+steerEl.addEventListener('input',()=>setSteer(+steerEl.value));
+$('sl').onclick=()=>setSteer(-100);$('sr').onclick=()=>setSteer(100);$('sc').onclick=()=>setSteer(0);
+
+// hold-to-drive
+let dir=0,lt=0,raf=0;
+function loop(t){
+  if(!dir){raf=0;return}
+  const dt=Math.min(0.05,(t-(lt||t))/1000);lt=t;
+  if(dt>0)step(dir*T.SP*dt);
+  raf=requestAnimationFrame(loop);
+}
+function hold(btn,d){
+  const on=e=>{e.preventDefault();dir=d;btn.classList.add('on');lt=0;if(!raf)raf=requestAnimationFrame(loop);try{btn.setPointerCapture(e.pointerId)}catch(_){}};
+  const off=()=>{if(dir===d)dir=0;btn.classList.remove('on')};
+  btn.addEventListener('pointerdown',on);
+  ['pointerup','pointercancel','lostpointercapture'].forEach(ev=>btn.addEventListener(ev,off));
+  btn.addEventListener('contextmenu',e=>e.preventDefault());
+}
+hold($('fwd'),1);hold($('rev'),-1);
+
+$('rl').onclick=()=>rotate(-15);$('rr').onclick=()=>rotate(15);
+$('place').onclick=placeAtCentre;
+$('clr').onclick=()=>{resetTracks();lastSnap=null};
+
+function hud(){
+  const deg=S.d*180/Math.PI;
+  const side=Math.abs(deg)<0.5?'straight':(deg<0?'left ':'right ')+Math.abs(deg).toFixed(0)+'°';
+  $('hud').innerHTML='Steer <b>'+side+'</b> · Moved <b>'+dist.toFixed(1)+' m</b>';
+}
+
+// turning figures at full lock
+function stats(){
+  const d=T.SA*Math.PI/180,R=T.WB/Math.tan(d),w=T.W/2,ro=T.L-T.WB-T.FOH;
+  const outerFront=Math.hypot(R+w,T.WB+T.FOH);
+  const inner=R-w;
+  const tail=Math.hypot(R+w,ro)-(R+w);
+  $('stats').innerHTML=
+    '<div>Wall to wall turning circle<b>'+(2*outerFront).toFixed(1)+' m</b></div>'+
+    '<div>Inner rear wheel radius<b>'+Math.max(0,inner).toFixed(1)+' m</b></div>'+
+    '<div>Rear overhang<b>'+ro.toFixed(2)+' m</b></div>'+
+    '<div>Tail swing out<b>'+tail.toFixed(2)+' m</b></div>';
+}
+
+// settings sheet
+const fields=['L','W','WB','FOH','SA'];
+$('preset').innerHTML=PRESETS.map((p,i)=>'<option value="'+i+'">'+p.n+'</option>').join('');
+function fill(){fields.forEach(k=>$(k).value=T[k]);$('SP').value=String(T.SP);$('preset').value=T.preset;stats()}
+function read(){
+  const v={};fields.forEach(k=>v[k]=parseFloat($(k).value));
+  const bad=fields.some(k=>!(v[k]>0));
+  if(bad)return 'Fill in every box with a number above zero.';
+  if(v.WB+v.FOH>=v.L)return 'Wheelbase plus front overhang has to be shorter than the overall length.';
+  if(v.SA>60)return 'A steer angle over 60° is unrealistic for a truck.';
+  Object.assign(T,v);T.SP=parseFloat($('SP').value);return '';
+}
+function apply(){
+  const e=read();$('err').textContent=e;if(e)return false;
+  store.set('wif_truck',T);stats();setSteer(+steerEl.value);return true;
+}
+$('preset').onchange=()=>{const p=PRESETS[+$('preset').value];T.preset=+$('preset').value;if(!p.custom){fields.forEach(k=>T[k]=p[k]);fill()}apply()};
+fields.forEach(k=>$(k).addEventListener('input',()=>{T.preset=PRESETS.length-1;$('preset').value=T.preset;apply()}));
+$('SP').onchange=apply;
+$('cfg').onclick=()=>{fill();$('err').textContent='';$('sheet').classList.add('open')};
+$('done').onclick=()=>{if(apply()){$('sheet').classList.remove('open');placeAtCentre()}};
+$('sheet').addEventListener('click',e=>{if(e.target.id==='sheet'&&apply())$('sheet').classList.remove('open')});
+
+// search (OpenStreetMap Nominatim)
+function go(lat,lng){map.setView([lat,lng],19);map.once('moveend',placeAtCentre)}
+$('sf').addEventListener('submit',async e=>{
+  e.preventDefault();const q=$('q').value.trim();if(!q)return;$('q').blur();
+  const pc=q.toUpperCase().replace(/\s+/g,'');
+  try{
+    if(/^[A-Z]{1,2}\d[A-Z\d]?\d[A-Z]{2}$/.test(pc)){
+      const r=await fetch('https://api.postcodes.io/postcodes/'+pc);
+      const j=await r.json();
+      if(j.result){go(j.result.latitude,j.result.longitude);return}
+    }
+    const r=await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=gb&q='+encodeURIComponent(q));
+    const j=await r.json();
+    if(j[0])go(+j[0].lat,+j[0].lon);
+    else toast('Couldn\'t find "'+q+'". Check the postcode.');
+  }catch(_){toast(BLOCKED)}
+});
+$('me').onclick=()=>{
+  if(!navigator.geolocation)return;
+  navigator.geolocation.getCurrentPosition(p=>{map.setView([p.coords.latitude,p.coords.longitude],19);map.once('moveend',placeAtCentre)},()=>{$('q').placeholder='Location blocked'},{enableHighAccuracy:true,timeout:10000});
+};
+
+// keep attribution above the dock
+const setDock=()=>document.documentElement.style.setProperty('--dockh',$('dock').offsetHeight+'px');
+new ResizeObserver(setDock).observe($('dock'));
+
+map.invalidateSize({pan:false});
+placeAtCentre();setSteer(0);stats();
+// the viewer can settle its size after load, so re-centre the truck once it has
+setTimeout(()=>{map.invalidateSize({pan:false});if(dist===0)placeAtCentre()},400);
+}
+</script>
+</body>
+</html>
