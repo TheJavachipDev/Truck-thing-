@@ -139,7 +139,6 @@ let tilesOk=false,tileErrs=0;
 const keys=Object.assign({google:'',mapbox:''},store.get('wif_keys')||{});
 const ESRI='Imagery © Esri, Maxar, Earthstar Geographics';
 const SOURCES=[
-  {id:'clarity',n:'Esri Clarity',make:()=>L.tileLayer('https://clarity.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxNativeZoom:19,maxZoom:22,attribution:ESRI})},
   {id:'esri',n:'Esri',make:()=>L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxNativeZoom:19,maxZoom:22,attribution:ESRI})},
   {id:'google',n:'Google',need:'google',make:async()=>{
     let s=store.get('wif_gsess');
@@ -317,7 +316,7 @@ $('srcBtn').onclick=nextSource;
 function saveKeys(){
   const g=$('kg').value.trim(),m=$('km').value.trim(),changed=g!==keys.google||m!==keys.mapbox;
   keys.google=g;keys.mapbox=m;store.set('wif_keys',keys);
-  if(changed){const want=g?2:(m?3:srcIdx);useSource(want,false)}
+  if(changed){const want=g?1:(m?2:srcIdx);useSource(want,false)}
 }
 $('cfg').onclick=()=>{fill();$('kg').value=keys.google;$('km').value=keys.mapbox;$('err').textContent='';$('sheet').classList.add('open')};
 $('done').onclick=()=>{if(apply()){saveKeys();$('sheet').classList.remove('open');placeAtCentre()}};
