@@ -62,6 +62,9 @@ label{display:grid;gap:4px;font-size:13px;color:var(--mute)}
   <button type="button" id="me" aria-label="My location">Me</button>
   <button type="button" id="cfg">Truck</button>
 </form>
+<form class="top" id="sf2" style="top:calc(env(safe-area-inset-top) + 60px);left:auto;padding-top:4px" onsubmit="return false">
+  <button type="button" id="srcBtn" aria-label="Change satellite imagery">Map: <span id="src">…</span></button>
+</form>
 <div class="hud" id="hud"></div>
 <div id="toast" hidden></div>
 
@@ -104,7 +107,11 @@ label{display:grid;gap:4px;font-size:13px;color:var(--mute)}
     <div class="err" id="err"></div>
     <div class="stats" id="stats"></div>
     <p>Figures are a simple single-track model on a flat surface. They're good for a sanity check, not a substitute for walking it. Mirrors aren't included.</p>
-    <button type="button" id="done" style="background:var(--vis);color:#111;border-color:var(--vis);font-weight:700">Done</button>
+    <h2 style="font-size:17px">Map keys (optional, for sharper imagery)</h2>
+    <p>Google is usually the sharpest in the UK. Make a key in Google Cloud with the Map Tiles API turned on. Mapbox works with a free public token. Both have generous free tiers and are saved on this phone only.</p>
+    <label>Google Maps API key<input id="kg" type="text" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+    <label>Mapbox token<input id="km" type="text" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+    <button type="button" id="done"style="background:var(--vis);color:#111;border-color:var(--vis);font-weight:700">Done</button>
   </div>
 </div>
 
@@ -129,9 +136,41 @@ const map=L.map('map',{zoomControl:false,preferCanvas:true,maxZoom:22,attributio
 const BLOCKED='This viewer is blocking the map. Open the file in Safari or Chrome instead (or host it).';
 function toast(m){const t=$('toast');t.textContent=m;t.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>t.hidden=true,6000)}
 let tilesOk=false,tileErrs=0;
-L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxNativeZoom:19,maxZoom:22,attribution:'Imagery © Esri, Maxar, Earthstar Geographics'})
-  .on('tileload',()=>{tilesOk=true}).on('tileerror',()=>{if(++tileErrs>=4&&!tilesOk)toast(BLOCKED)}).addTo(map);
-setTimeout(()=>{if(!tilesOk)toast(BLOCKED)},5000);
+const keys=Object.assign({google:'',mapbox:''},store.get('wif_keys')||{});
+const ESRI='Imagery © Esri, Maxar, Earthstar Geographics';
+const SOURCES=[
+  {id:'clarity',n:'Esri Clarity',make:()=>L.tileLayer('https://clarity.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxNativeZoom:19,maxZoom:22,attribution:ESRI})},
+  {id:'esri',n:'Esri',make:()=>L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxNativeZoom:19,maxZoom:22,attribution:ESRI})},
+  {id:'google',n:'Google',need:'google',make:async()=>{
+    let s=store.get('wif_gsess');
+    if(!s||s.key!==keys.google||s.exp<Date.now()/1000+3600){
+      const r=await fetch('https://tile.googleapis.com/v1/createSession?key='+encodeURIComponent(keys.google),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mapType:'satellite',language:'en-GB',region:'GB'})});
+      const j=await r.json();if(!j.session)throw new Error((j.error&&j.error.message)||'Google key rejected');
+      s={key:keys.google,id:j.session,exp:+j.expiry};store.set('wif_gsess',s);
+    }
+    return L.tileLayer('https://tile.googleapis.com/v1/2dtiles/{z}/{x}/{y}?session='+s.id+'&key='+encodeURIComponent(keys.google),{maxNativeZoom:21,maxZoom:22,attribution:'Imagery © Google'});
+  }},
+  {id:'mapbox',n:'Mapbox',need:'mapbox',make:()=>L.tileLayer('https://api.mapbox.com/styles/v1/mapbox/satellite-v9/tiles/512/{z}/{x}/{y}@2x?access_token='+encodeURIComponent(keys.mapbox),{tileSize:512,zoomOffset:-1,maxNativeZoom:22,maxZoom:22,attribution:'© Mapbox © Maxar'})}
+];
+let base=null,srcIdx=Math.max(0,SOURCES.findIndex(s=>s.id===store.get('wif_src')));
+async function useSource(i,quiet){
+  const src=SOURCES[i];
+  if(src.need&&!keys[src.need]){if(!quiet)toast(src.n+' needs a key. Add it under Truck → Map keys.');return false}
+  try{
+    const layer=await src.make();
+    if(base)map.removeLayer(base);
+    tilesOk=false;tileErrs=0;
+    base=layer.on('tileload',()=>{tilesOk=true}).on('tileerror',()=>{if(++tileErrs>=6&&!tilesOk)toast(src.n+' imagery isn\'t loading. Tap Map to try another.')}).addTo(map);
+    base.bringToBack();
+    srcIdx=i;store.set('wif_src',src.id);$('src').textContent=src.n;
+    return true;
+  }catch(err){toast(src.n+': '+err.message);return false}
+}
+async function nextSource(){
+  for(let k=1;k<=SOURCES.length;k++){const i=(srcIdx+k)%SOURCES.length;if(await useSource(i,SOURCES[i].need&&!keys[SOURCES[i].need]))return}
+}
+useSource(srcIdx,true).then(ok=>{if(!ok)useSource(0,true)});
+setTimeout(()=>{if(!tilesOk)toast(BLOCKED)},6000);
 // keep the map's size right when the viewer or toolbar resizes
 new ResizeObserver(()=>map.invalidateSize({pan:false})).observe($('map'));
 map.on('moveend',()=>{const c=map.getCenter();store.set('wif_view',{lat:c.lat,lng:c.lng,z:map.getZoom()})});
@@ -274,9 +313,15 @@ function apply(){
 $('preset').onchange=()=>{const p=PRESETS[+$('preset').value];T.preset=+$('preset').value;if(!p.custom){fields.forEach(k=>T[k]=p[k]);fill()}apply()};
 fields.forEach(k=>$(k).addEventListener('input',()=>{T.preset=PRESETS.length-1;$('preset').value=T.preset;apply()}));
 $('SP').onchange=apply;
-$('cfg').onclick=()=>{fill();$('err').textContent='';$('sheet').classList.add('open')};
-$('done').onclick=()=>{if(apply()){$('sheet').classList.remove('open');placeAtCentre()}};
-$('sheet').addEventListener('click',e=>{if(e.target.id==='sheet'&&apply())$('sheet').classList.remove('open')});
+$('srcBtn').onclick=nextSource;
+function saveKeys(){
+  const g=$('kg').value.trim(),m=$('km').value.trim(),changed=g!==keys.google||m!==keys.mapbox;
+  keys.google=g;keys.mapbox=m;store.set('wif_keys',keys);
+  if(changed){const want=g?2:(m?3:srcIdx);useSource(want,false)}
+}
+$('cfg').onclick=()=>{fill();$('kg').value=keys.google;$('km').value=keys.mapbox;$('err').textContent='';$('sheet').classList.add('open')};
+$('done').onclick=()=>{if(apply()){saveKeys();$('sheet').classList.remove('open');placeAtCentre()}};
+$('sheet').addEventListener('click',e=>{if(e.target.id==='sheet'&&apply()&&(saveKeys(),1))$('sheet').classList.remove('open')});
 
 // search (OpenStreetMap Nominatim)
 function go(lat,lng){map.setView([lat,lng],19);map.once('moveend',placeAtCentre)}
